@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { songs } from "@/data/songs";
+import { getNextSongIndex, type RepeatMode } from "@/lib/playback";
 import AlbumArt from "./AlbumArt";
 import PlayerControls from "./PlayerControls";
 import ProgressBar from "./ProgressBar";
@@ -37,7 +38,7 @@ const MusicPlayer = () => {
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.7);
   const [autoplay, setAutoplay] = useState(true);
-  const [repeat, setRepeat] = useState<"off" | "one" | "all">("all");
+  const [repeat, setRepeat] = useState<RepeatMode>("all");
   const [shuffle, setShuffle] = useState(false);
 
   // Audio element reference
@@ -48,7 +49,18 @@ const MusicPlayer = () => {
 
   // Check if navigation is possible
   const canGoBack = currentSongIndex > 0;
-  const canGoForward = currentSongIndex < songs.length - 1;
+  const canGoForward =
+    getNextSongIndex({ current: currentSongIndex, total: songs.length, shuffle, repeat }) !== null;
+
+  /** Start playback, returning to the paused state if the browser refuses. */
+  const startPlayback = useCallback(() => {
+    audioRef.current?.play().catch((error) => {
+      // AbortError only means a newer source replaced this one.
+      if (error?.name === "AbortError") return;
+      console.error(error);
+      setIsPlaying(false);
+    });
+  }, []);
 
   /**
    * Play or pause the current track
@@ -59,10 +71,10 @@ const MusicPlayer = () => {
     if (isPlaying) {
       audioRef.current.pause();
     } else {
-      audioRef.current.play();
+      startPlayback();
     }
     setIsPlaying(!isPlaying);
-  }, [isPlaying]);
+  }, [isPlaying, startPlayback]);
 
   /**
    * Go to previous song
@@ -77,18 +89,11 @@ const MusicPlayer = () => {
    * Go to next song
    */
   const handleNext = useCallback(() => {
-    if (shuffle) {
-      // Random shuffle: pick a random song
-      const randomIndex = Math.floor(Math.random() * songs.length);
-      setCurrentSongIndex(randomIndex);
-    } else if (canGoForward) {
-      setCurrentSongIndex((prev) => prev + 1);
-    } else if (repeat === "all") {
-      // Loop back to beginning
-      setCurrentSongIndex(0);
-    }
+    const next = getNextSongIndex({ current: currentSongIndex, total: songs.length, shuffle, repeat });
+    if (next === null) return;
+    setCurrentSongIndex(next);
     setCurrentTime(0);
-  }, [canGoForward, shuffle, repeat]);
+  }, [currentSongIndex, shuffle, repeat]);
 
   /**
    * Select a specific song from the playlist
@@ -97,7 +102,12 @@ const MusicPlayer = () => {
     setCurrentSongIndex(index);
     setCurrentTime(0);
     setIsPlaying(true);
-  }, []);
+    // Re-selecting the current song does not change its source, so restart it here.
+    if (index === currentSongIndex && audioRef.current) {
+      audioRef.current.currentTime = 0;
+      startPlayback();
+    }
+  }, [currentSongIndex, startPlayback]);
 
   /**
    * Seek to a specific time in the track
@@ -150,8 +160,10 @@ const MusicPlayer = () => {
     audioRef.current.volume = volume;
 
     if (isPlaying) {
-      audioRef.current.play().catch(console.error);
+      startPlayback();
     }
+    // Only a song change should reload the source; volume and play state are applied elsewhere.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSongIndex, currentSong.audioSrc]);
 
   // Handle time updates
@@ -170,28 +182,19 @@ const MusicPlayer = () => {
     const handleEnded = () => {
       if (repeat === "one") {
         // Repeat current song
-        if (audioRef.current) {
-          audioRef.current.currentTime = 0;
-          audioRef.current.play().catch(console.error);
-        }
-      } else if (autoplay) {
-        // Auto-play next song if available
-        if (shuffle) {
-          // Random shuffle: pick a random song
-          const randomIndex = Math.floor(Math.random() * songs.length);
-          setCurrentSongIndex(randomIndex);
-        } else if (canGoForward) {
-          setCurrentSongIndex((prev) => prev + 1);
-        } else if (repeat === "all") {
-          // Loop back to beginning
-          setCurrentSongIndex(0);
-        } else {
-          setIsPlaying(false);
-        }
-        setCurrentTime(0);
-      } else {
-        setIsPlaying(false);
+        audio.currentTime = 0;
+        startPlayback();
+        return;
       }
+      const next = autoplay
+        ? getNextSongIndex({ current: currentSongIndex, total: songs.length, shuffle, repeat })
+        : null;
+      if (next === null) {
+        setIsPlaying(false);
+        return;
+      }
+      setCurrentSongIndex(next);
+      setCurrentTime(0);
     };
 
     audio.addEventListener("timeupdate", handleTimeUpdate);
@@ -203,7 +206,7 @@ const MusicPlayer = () => {
       audio.removeEventListener("loadedmetadata", handleLoadedMetadata);
       audio.removeEventListener("ended", handleEnded);
     };
-  }, [canGoForward, autoplay, repeat, shuffle]);
+  }, [currentSongIndex, autoplay, repeat, shuffle, startPlayback]);
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/20 p-4 md:p-8">
