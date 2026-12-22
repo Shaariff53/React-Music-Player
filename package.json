@@ -1,7 +1,8 @@
 {
   "name": "harmony-player",
   "description": "A modern, feature-rich music player web application built with React, TypeScript, and Tailwind CSS",
-  "private": false,
+  "private": true,
+  "license": "MIT",
   "version": "1.0.0",
   "type": "module",
   "scripts": {
