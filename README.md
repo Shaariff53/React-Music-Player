@@ -22,8 +22,8 @@ React 18, TypeScript, Vite, Tailwind CSS, shadcn/ui, Lucide icons, Vitest and Te
 Requires Node.js 18 or later.
 
 ```bash
-git clone https://github.com/Shaariff53/Music-Player.git
-cd Music-Player
+git clone https://github.com/Shaariff53/React-Music-Player.git
+cd React-Music-Player
 npm ci
 npm run dev
 ```
